@@ -1,4 +1,21 @@
 use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, PartialEq, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Language {
+    #[default]
+    En,
+    It,
+}
+impl Language {
+    pub fn text(self, it: &'static str, en: &'static str) -> &'static str {
+        match self {
+            Self::It => it,
+            Self::En => en,
+        }
+    }
+}
+
 #[derive(Clone, PartialEq, Default, Deserialize, Serialize)]
 pub struct Profile {
     pub path: String,
@@ -8,6 +25,8 @@ pub struct Profile {
 }
 #[derive(Clone, PartialEq, Default, Deserialize, Serialize)]
 pub struct Config {
+    #[serde(default)]
+    pub language: Language,
     pub profiles: Vec<Profile>,
     pub key: u16,
     pub log: usize,
@@ -75,6 +94,28 @@ mod tests {
                 .unwrap()
                 .exit_on_close
         );
+    }
+    #[test]
+    fn english_is_default_for_new_and_legacy_settings() {
+        assert_eq!(Config::default().language, Language::En);
+        let cfg: Config = serde_json::from_str(r#"{"profiles":[],"log":0,"key":0}"#).unwrap();
+        assert_eq!(cfg.language, Language::En);
+    }
+    #[test]
+    fn language_round_trip() {
+        for (language, code, label) in [
+            (Language::It, "it", "Profili"),
+            (Language::En, "en", "Profiles"),
+        ] {
+            let cfg = Config {
+                language,
+                ..Default::default()
+            };
+            let json = serde_json::to_value(cfg).unwrap();
+            assert_eq!(json["language"], code);
+            let restored: Config = serde_json::from_value(json).unwrap();
+            assert_eq!(restored.language.text("Profili", "Profiles"), label);
+        }
     }
     #[test]
     fn import_multiple() {

@@ -8,7 +8,7 @@ CAPTION "CursorLite Engine"
 BEGIN
 END
 
-LANGUAGE 0x10, 0x01
+LANGUAGE 0x09, 0x01
 1 VERSIONINFO
 FILEVERSION VERSION_NUM
 PRODUCTVERSION VERSION_NUM
@@ -20,7 +20,7 @@ FILESUBTYPE 0
 BEGIN
     BLOCK "StringFileInfo"
     BEGIN
-        BLOCK "041004B0"
+        BLOCK "040904B0"
         BEGIN
             VALUE "CompanyName", "CursorLite contributors"
             VALUE "FileDescription", "CursorLite"
@@ -34,6 +34,6 @@ BEGIN
     END
     BLOCK "VarFileInfo"
     BEGIN
-        VALUE "Translation", 0x0410, 1200
+        VALUE "Translation", 0x0409, 1200
     END
 END

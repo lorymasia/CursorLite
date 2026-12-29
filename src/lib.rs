@@ -92,14 +92,18 @@ unsafe extern "system" fn collect(h: HWND, data: isize) -> i32 {
 }
 /// # Safety
 /// The owner must be null or a valid window for the duration of the modal dialog.
-pub unsafe fn choose(h: HWND, json: bool) -> Option<String> {
+pub unsafe fn choose(h: HWND, json: bool, language: Language) -> Option<String> {
     let mut buf = [0u16; 4096];
     let mut of = OPENFILENAMEW {
         lStructSize: size_of::<OPENFILENAMEW>() as u32,
         hwndOwner: h,
         lpstrFile: buf.as_mut_ptr(),
         nMaxFile: buf.len() as u32,
-        lpstrFilter: if json {
+        lpstrFilter: if language == Language::En && json {
+            w!("Profiles (*.json)\0*.json\0")
+        } else if language == Language::En {
+            w!("Programs (*.exe)\0*.exe\0")
+        } else if json {
             w!("Profili (*.json)\0*.json\0")
         } else {
             w!("Programmi (*.exe)\0*.exe\0")

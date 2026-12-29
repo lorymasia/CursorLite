@@ -22,6 +22,7 @@ fn call(msg: u32) -> usize {
 }
 #[derive(Clone)]
 enum Msg {
+    Language(Language),
     Page(usize),
     Select(Option<usize>),
     Browse,
@@ -168,14 +169,25 @@ impl Panel {
         let old = load()?;
 
         if self.status == 0 {
-            return Err("Motore non disponibile.".into());
+            return Err(self
+                .cfg
+                .language
+                .text("Motore non disponibile.", "Engine unavailable.")
+                .into());
         }
         save(&self.cfg).map_err(|e| e.to_string())?;
         let state = call(UPDATE);
         if state == 0 {
             save(&old).map_err(|e| e.to_string())?;
             call(UPDATE);
-            return Err("Modifiche annullate. Verifica la scorciatoia e il motore.".into());
+            return Err(self
+                .cfg
+                .language
+                .text(
+                    "Modifiche annullate. Verifica la scorciatoia e il motore.",
+                    "Changes reverted. Check the shortcut and the engine.",
+                )
+                .into());
         }
         self.status = state;
         Ok(())
@@ -282,6 +294,10 @@ impl Component for Panel {
                 }
                 self._timer = c.set_timeout(Duration::from_secs(2), Msg::Poll)
             }
+            Msg::Language(lang) => {
+                self.cfg.language = lang;
+                self.note.clear();
+            }
             Msg::Page(i) => {
                 self.page = i;
                 if i == 1 {
@@ -291,7 +307,9 @@ impl Component for Panel {
             }
             Msg::Select(Some(i)) if i < self.cfg.profiles.len() => self.selected = i,
             Msg::Browse => {
-                if let Some(path) = unsafe { choose(GetForegroundWindow(), false) } {
+                if let Some(path) =
+                    unsafe { choose(GetForegroundWindow(), false, self.cfg.language) }
+                {
                     self.add(path)
                 }
             }
@@ -299,7 +317,14 @@ impl Component for Panel {
                 if let Some(p) = self.pick.and_then(|i| self.apps.get(i)) {
                     self.add(p.clone())
                 } else {
-                    self.note = "Seleziona un programma aperto.".into()
+                    self.note = self
+                        .cfg
+                        .language
+                        .text(
+                            "Seleziona un programma aperto.",
+                            "Select a running program.",
+                        )
+                        .into()
                 }
             }
             Msg::Refresh => {
@@ -311,15 +336,25 @@ impl Component for Panel {
                 if self.selected < self.cfg.profiles.len() {
                     self.cfg.profiles.remove(self.selected);
                     self.selected = self.selected.saturating_sub(1);
-                    self.note = "Profilo rimosso.".into()
+                    self.note = self
+                        .cfg
+                        .language
+                        .text("Profilo rimosso.", "Profile removed.")
+                        .into()
                 }
             }
             Msg::Import => {
-                let Some(path) = (unsafe { choose(GetForegroundWindow(), true) }) else {
+                let Some(path) =
+                    (unsafe { choose(GetForegroundWindow(), true, self.cfg.language) })
+                else {
                     return;
                 };
                 let Ok(text) = std::fs::read_to_string(path) else {
-                    self.note = "Impossibile leggere il file.".into();
+                    self.note = self
+                        .cfg
+                        .language
+                        .text("Impossibile leggere il file.", "Could not read the file.")
+                        .into();
                     return;
                 };
                 let Some(items) =
@@ -328,7 +363,11 @@ impl Component for Panel {
                         .map(|cfg| cfg.profiles)
                         .or_else(|| imported(&text))
                 else {
-                    self.note = "File di profili non valido.".into();
+                    self.note = self
+                        .cfg
+                        .language
+                        .text("File di profili non valido.", "Invalid profile file.")
+                        .into();
                     return;
                 };
                 let n = self.cfg.profiles.len();
@@ -338,11 +377,23 @@ impl Component for Panel {
                     }
                 }
                 self.note = if n == self.cfg.profiles.len() {
-                    "Nessun nuovo profilo disponibile.".into()
+                    self.cfg
+                        .language
+                        .text(
+                            "Nessun nuovo profilo disponibile.",
+                            "No new profiles found.",
+                        )
+                        .into()
                 } else {
                     self.selected = n;
                     self.page = 0;
-                    format!("Profili importati: {}.", self.cfg.profiles.len() - n)
+                    format!(
+                        "{} {}.",
+                        self.cfg
+                            .language
+                            .text("Profili importati:", "Imported profiles:"),
+                        self.cfg.profiles.len() - n
+                    )
                 }
             }
             Msg::Area(Some(v)) => {
@@ -366,7 +417,14 @@ impl Component for Panel {
             Msg::CommitKey => {
                 self.pending = None;
                 let Some(key) = parse(&self.key) else {
-                    self.note = "Scorciatoia non valida. Resta attiva quella precedente.".into();
+                    self.note = self
+                        .cfg
+                        .language
+                        .text(
+                            "Scorciatoia non valida. Resta attiva quella precedente.",
+                            "Invalid shortcut. The previous shortcut is still active.",
+                        )
+                        .into();
                     return;
                 };
                 self.cfg.key = key;
@@ -381,7 +439,14 @@ impl Component for Panel {
                     if set_startup(s) {
                         self.boot = s;
                     } else {
-                        self.note = "Avvio automatico non aggiornato.".into()
+                        self.note = self
+                            .cfg
+                            .language
+                            .text(
+                                "Avvio automatico non aggiornato.",
+                                "Could not update startup settings.",
+                            )
+                            .into()
                     }
                 }
             }
@@ -423,6 +488,8 @@ impl Component for Panel {
         }
     }
     fn view(&self, _: &(), c: &mut ViewContext<Self>) -> View {
+        let language = self.cfg.language;
+        let tr = |it, en| language.text(it, en);
         let visuals = WindowVisuals::new()
             .client_size(904., 626.)
             .constraints(WindowConstraints {
@@ -459,6 +526,31 @@ impl Component for Panel {
                     .opacity(if selected { 1. } else { 0. }),
             ))
         };
+        let language_button = |lang, code: &'static str, name: &'static str| {
+            Button::new()
+                .content(code)
+                .automation_name(name)
+                .width(46.)
+                .height(30.)
+                .style(if language == lang {
+                    ButtonStyle::Accent
+                } else {
+                    ButtonStyle::Subtle
+                })
+                .on_click(c.message(Msg::Language(lang)))
+        };
+        let switcher = Border::new()
+            .background(ThemeBrush::CardBackground)
+            .border_brush(ThemeBrush::CardStroke)
+            .border_thickness(1.)
+            .corner_radius(7.)
+            .padding(3.)
+            .grid_column(1)
+            .vertical_alignment(VerticalAlignment::Center)
+            .content(row().spacing(2.).children((
+                language_button(Language::En, "EN", "English"),
+                language_button(Language::It, "IT", "Italiano"),
+            )));
         let rail = Grid::new()
             .rows([GridLength::STAR, GridLength::Auto])
             .children((
@@ -486,16 +578,16 @@ impl Component for Panel {
                                         Color::rgb(222, 143, 42)
                                     }),
                                 hint(match self.status {
-                                    1 => "Motore attivo",
-                                    2 => "In pausa",
-                                    _ => "Disconnesso",
+                                    1 => tr("Motore attivo", "Engine running"),
+                                    2 => tr("In pausa", "Paused"),
+                                    _ => tr("Disconnesso", "Disconnected"),
                                 }),
                             )),
                         )),
                     )),
-                    nav(0, Symbol::Home, "Profili"),
-                    nav(1, Symbol::Add, "Aggiungi gioco"),
-                    nav(2, Symbol::Setting, "Impostazioni"),
+                    nav(0, Symbol::Home, tr("Profili", "Profiles")),
+                    nav(1, Symbol::Add, tr("Aggiungi gioco", "Add game")),
+                    nav(2, Symbol::Setting, tr("Impostazioni", "Settings")),
                 )),
                 StackPanel::new().grid_row(1).spacing(6.).children((
                     btn(
@@ -506,29 +598,34 @@ impl Component for Panel {
                             Symbol::Pause
                         },
                         if self.status == 2 {
-                            "Riprendi"
+                            tr("Riprendi", "Resume")
                         } else {
-                            "Pausa"
+                            tr("Pausa", "Pause")
                         },
                         Msg::Pause,
                     )
                     .width(194.)
                     .height(36.),
-                    btn(c, Symbol::Cancel, "Esci da CursorLite", Msg::Quit)
-                        .width(194.)
-                        .style(ButtonStyle::Subtle),
+                    btn(
+                        c,
+                        Symbol::Cancel,
+                        tr("Esci da CursorLite", "Exit CursorLite"),
+                        Msg::Quit,
+                    )
+                    .width(194.)
+                    .style(ButtonStyle::Subtle),
                 )),
             ));
         let page:View=match self.page{
- 1=>StackPanel::new().spacing(14.).children((title("Aggiungi gioco"),
- card(StackPanel::new().spacing(10.).children((label("File eseguibile"),hint("Seleziona il file .exe del gioco, anche se il gioco è chiuso."),btn(c,Symbol::Document,"Scegli .exe",Msg::Browse).style(ButtonStyle::Accent)))),
- card(StackPanel::new().spacing(12.).children((label("Finestre aperte"),ComboBox::new().horizontal_alignment(HorizontalAlignment::Stretch).placeholder_text("Seleziona una finestra").items_source(self.apps.clone()).selected_index(self.pick).on_selection_changed(c.callback(Msg::Process)),row().children((btn(c,Symbol::Add,"Aggiungi",Msg::Add),btn(c,Symbol::Refresh,"Aggiorna",Msg::Refresh)))))),
- card(StackPanel::new().spacing(10.).children((label("Importa da un backup"),hint("Se hai una copia di settings.json, puoi recuperare i profili dei giochi mancanti. I profili già presenti restano invariati."),btn(c,Symbol::Import,"Importa profili",Msg::Import))))
+ 1=>StackPanel::new().spacing(14.).children((
+ card(StackPanel::new().spacing(10.).children((label(tr("File eseguibile", "Game executable")),hint(tr("Seleziona il file .exe del gioco, anche se il gioco è chiuso.", "Choose the game's .exe file even if the game is closed.")),btn(c,Symbol::Document,tr("Scegli .exe", "Choose .exe"),Msg::Browse).style(ButtonStyle::Accent)))),
+ card(StackPanel::new().spacing(12.).children((label(tr("Finestre aperte", "Open windows")),ComboBox::new().horizontal_alignment(HorizontalAlignment::Stretch).placeholder_text(tr("Seleziona una finestra", "Select a window")).items_source(self.apps.clone()).selected_index(self.pick).on_selection_changed(c.callback(Msg::Process)),row().children((btn(c,Symbol::Add,tr("Aggiungi", "Add"),Msg::Add),btn(c,Symbol::Refresh,tr("Aggiorna", "Refresh"),Msg::Refresh)))))),
+ card(StackPanel::new().spacing(10.).children((label(tr("Importa da un backup", "Import from a backup")),hint(tr("Se hai una copia di settings.json, puoi recuperare i profili dei giochi mancanti. I profili già presenti restano invariati.", "Select a backup of settings.json to restore missing game profiles. Existing profiles stay unchanged.")),btn(c,Symbol::Import,tr("Importa profili", "Import profiles"),Msg::Import))))
  )).into(),
- 2=>StackPanel::new().spacing(14.).children((title("Impostazioni"),
- card(StackPanel::new().spacing(12.).children((label("Scorciatoia per la pausa"),TextBox::new().text(&self.key).placeholder_text("Ctrl+Alt+F9").on_text_changed(c.callback(|v:std::rc::Rc<str>|Msg::Key(v.to_string()))),hint("Combina Ctrl, Alt, Shift o Win con una lettera, un numero o F1–F24. Lascia vuoto per disattivare.")))),
- card(StackPanel::new().spacing(12.).children((option("Tema","Aspetto del pannello",ComboBox::new().automation_name("Tema").width(165.).items_source(["Sistema","Chiaro","Scuro"]).selected_index(self.cfg.theme).on_selection_changed(c.callback(Msg::Theme))),option("Avvia con Windows","Avvia solo il motore in background",ToggleSwitch::new().automation_name("Avvia con Windows").is_on(self.boot).on_toggled(c.callback(Msg::Start))),option("Registro attività","Eventi da conservare sul PC",ComboBox::new().automation_name("Registro attività").width(165.).items_source(["Disattivato","Solo errori","Attività"]).selected_index(self.cfg.log).on_selection_changed(c.callback(Msg::Log)))))),
- card(option("Mantieni attivo alla chiusura",if self.cfg.exit_on_close{"La X chiude CursorLite."}else{"CursorLite resta nell’area di notifica."},ToggleSwitch::new().automation_name("Mantieni attivo alla chiusura").is_on(!self.cfg.exit_on_close).on_toggled(c.callback(Msg::Background))))
+ 2=>StackPanel::new().spacing(14.).children((
+ card(StackPanel::new().spacing(12.).children((label(tr("Scorciatoia per la pausa", "Pause shortcut")),TextBox::new().text(&self.key).placeholder_text("Ctrl+Alt+F9").on_text_changed(c.callback(|v:std::rc::Rc<str>|Msg::Key(v.to_string()))),hint(tr("Combina Ctrl, Alt, Shift o Win con una lettera, un numero o F1–F24. Lascia vuoto per disattivare.", "Combine Ctrl, Alt, Shift or Win with a letter, a number or F1–F24. Leave blank to disable."))))),
+ card(StackPanel::new().spacing(12.).children((option(tr("Tema", "Theme"),tr("Aspetto del pannello", "Window appearance"),ComboBox::new().automation_name(tr("Tema", "Theme")).width(165.).items_source([tr("Sistema", "System"),tr("Chiaro", "Light"),tr("Scuro", "Dark")]).selected_index(self.cfg.theme).on_selection_changed(c.callback(Msg::Theme))),option(tr("Avvia con Windows", "Start with Windows"),tr("Avvia solo il motore in background", "Start the engine in the background"),ToggleSwitch::new().on_content(tr("Attivato","On")).off_content(tr("Disattivato","Off")).automation_name(tr("Avvia con Windows", "Start with Windows")).is_on(self.boot).on_toggled(c.callback(Msg::Start))),option(tr("Registro attività", "Activity log"),tr("Eventi da conservare sul PC", "Events saved on this PC"),ComboBox::new().automation_name(tr("Registro attività", "Activity log")).width(165.).items_source([tr("Disattivato", "Off"),tr("Solo errori", "Errors only"),tr("Attività", "Activity")]).selected_index(self.cfg.log).on_selection_changed(c.callback(Msg::Log)))))),
+ card(option(tr("Mantieni attivo alla chiusura", "Keep running on close"),if self.cfg.exit_on_close{tr("La X chiude CursorLite.", "Clicking X exits CursorLite.")}else{tr("CursorLite resta nell’area di notifica.", "CursorLite stays in the system tray.")},ToggleSwitch::new().on_content(tr("Attivato","On")).off_content(tr("Disattivato","Off")).automation_name(tr("Mantieni attivo alla chiusura", "Keep running on close")).is_on(!self.cfg.exit_on_close).on_toggled(c.callback(Msg::Background))))
  )).into(),
  _=>if let Some(p)=self.cfg.profiles.get(self.selected){
  let field=|i:usize,t:&str|NumberBox::new().header(t.to_owned()).horizontal_alignment(HorizontalAlignment::Stretch).minimum(0.).maximum(if i==4{2147483647.}else{32767.}).value(if i==4{p.interval as f64}else{p.margin[i]as f64}).on_value_changed(c.callback(move|v|Msg::Field(i,v)));
@@ -539,28 +636,47 @@ impl Component for Panel {
  Border::new().background(Color::rgb(31,66,106)).corner_radius(5.).border_thickness(1.5).border_brush(Color::rgb(91,204,255)).margin(Thickness::new(m[0].clamp(0,40) as f64,m[1].clamp(0,23) as f64,m[2].clamp(0,40) as f64,m[3].clamp(0,23) as f64)).content(
  Image::new().source_data(EncodedImage::from_static(include_bytes!("../assets/pointer.png"))).width(28.).height(28.))
  )));
- StackPanel::new().spacing(12.).children((title("Profili di gioco"),
+ StackPanel::new().spacing(12.).children((
  card(Grid::new().columns([GridLength::Auto,GridLength::STAR]).column_spacing(16.).children((
  self.profile_icon(),
  StackPanel::new().grid_column(1).spacing(8.).children((
  Grid::new().column_spacing(12.).columns([GridLength::STAR,GridLength::Auto]).children((
- ComboBox::new().automation_name("Gioco selezionato").horizontal_alignment(HorizontalAlignment::Stretch).items_source(self.cfg.profiles.iter().map(|p|name(&p.path).to_owned())).selected_index(self.selected).on_selection_changed(c.callback(Msg::Select)),
- btn(c,Symbol::Remove,"Rimuovi",Msg::Remove).grid_column(1))),
+ ComboBox::new().automation_name(tr("Gioco selezionato", "Selected game")).horizontal_alignment(HorizontalAlignment::Stretch).items_source(self.cfg.profiles.iter().map(|p|name(&p.path).to_owned())).selected_index(self.selected).on_selection_changed(c.callback(Msg::Select)),
+ btn(c,Symbol::Remove,tr("Rimuovi", "Remove"),Msg::Remove).grid_column(1))),
  TextBlock::new().text(&p.path).font_size(12.).opacity(0.75).text_trimming(TextTrimming::CharacterEllipsis)))
  ))),
- card(StackPanel::new().spacing(14.).children((Grid::new().columns([GridLength::STAR,GridLength::Auto]).children((StackPanel::new().spacing(8.).width(280.).horizontal_alignment(HorizontalAlignment::Left).children((label("Area del cursore"),ComboBox::new().items_source(["Finestra del gioco","Monitor intero"]).selected_index(p.monitor as usize).on_selection_changed(c.callback(Msg::Area)),hint("Con Alt+Tab il cursore torna libero."))),preview.grid_column(1))),label("Margini interni (px)"),Grid::new().column_spacing(12.).columns([GridLength::STAR;4]).children((field(0,"Sinistra"),field(1,"Alto").grid_column(1),field(2,"Destra").grid_column(2),field(3,"Basso").grid_column(3)))))),
- card(row().spacing(20.).children((field(4,"Riapplica ogni (ms)").width(160.),hint("Imposta 0 per bloccare il cursore solo quando torni al gioco.").width(335.).vertical_alignment(VerticalAlignment::Center))))
+ card(StackPanel::new().spacing(14.).children((Grid::new().columns([GridLength::STAR,GridLength::Auto]).children((StackPanel::new().spacing(8.).width(280.).horizontal_alignment(HorizontalAlignment::Left).children((label(tr("Area del cursore", "Cursor area")),ComboBox::new().items_source([tr("Finestra del gioco", "Game window"),tr("Monitor intero", "Entire monitor")]).selected_index(p.monitor as usize).on_selection_changed(c.callback(Msg::Area)),hint(tr("Con Alt+Tab il cursore torna libero.", "Alt+Tab releases the cursor.")))),preview.grid_column(1))),label(tr("Margini interni (px)", "Inner margins (px)")),Grid::new().column_spacing(12.).columns([GridLength::STAR;4]).children((field(0,tr("Sinistra", "Left")),field(1,tr("Alto", "Top")).grid_column(1),field(2,tr("Destra", "Right")).grid_column(2),field(3,tr("Basso", "Bottom")).grid_column(3)))))),
+ card(row().spacing(20.).children((field(4,tr("Riapplica ogni (ms)", "Reapply every (ms)")).width(160.),hint(tr("Imposta 0 per bloccare il cursore solo quando torni al gioco.", "Set to 0 to lock the cursor only when the game gains focus.")).width(335.).vertical_alignment(VerticalAlignment::Center))))
  )).into()
  }else{
- StackPanel::new().spacing(18.).children((title("Profili di gioco"),card(StackPanel::new().spacing(16.).children((Image::new().source_data(EncodedImage::from_static(include_bytes!("../assets/mark.png"))).width(76.).height(76.).margin(Thickness::new(0.,25.,0.,6.)),label("Aggiungi il tuo primo gioco").horizontal_alignment(HorizontalAlignment::Center),hint("Scegli l’eseguibile del gioco. Il cursore resta nell’area scelta mentre il gioco è in primo piano.").width(390.).text_alignment(TextAlignment::Center),row().horizontal_alignment(HorizontalAlignment::Center).margin(Thickness::new(0.,6.,0.,28.)).children((btn(c,Symbol::Add,"Scegli .exe",Msg::Browse).style(ButtonStyle::Accent),))))))).into()
+ card(StackPanel::new().spacing(16.).children((Image::new().source_data(EncodedImage::from_static(include_bytes!("../assets/mark.png"))).width(76.).height(76.).margin(Thickness::new(0.,25.,0.,6.)),label(tr("Aggiungi il tuo primo gioco", "Add your first game")).horizontal_alignment(HorizontalAlignment::Center),hint(tr("Scegli l’eseguibile del gioco. Il cursore resta nell’area scelta mentre il gioco è in primo piano.", "Choose the game's executable. The cursor stays in the selected area while the game is in focus.")).width(390.).text_alignment(TextAlignment::Center),row().horizontal_alignment(HorizontalAlignment::Center).margin(Thickness::new(0.,6.,0.,28.)).children((btn(c,Symbol::Add,tr("Scegli .exe", "Choose .exe"),Msg::Browse).style(ButtonStyle::Accent),))))).into()
  }
  };
-        let footer = hint(&self.note)
-            .grid_row(1)
-            .margin(Thickness::new(0., 8., 0., 0.));
+        let heading = match self.page {
+            1 => tr("Aggiungi gioco", "Add game"),
+            2 => tr("Impostazioni", "Settings"),
+            _ => tr("Profili di gioco", "Game profiles"),
+        };
+        let header = Grid::new()
+            .columns([GridLength::STAR, GridLength::Auto])
+            .margin(Thickness::new(0., 0., 0., 12.))
+            .children((
+                title(heading).vertical_alignment(VerticalAlignment::Center),
+                switcher,
+            ));
+        let footer = hint(&self.note).grid_row(2).margin(Thickness::new(
+            0.,
+            if self.note.is_empty() { 0. } else { 8. },
+            0.,
+            0.,
+        ));
         let body = Grid::new()
-            .rows([GridLength::STAR, GridLength::Auto])
-            .children((ScrollViewer::new().content(page), footer));
+            .rows([GridLength::Auto, GridLength::STAR, GridLength::Auto])
+            .children((
+                header,
+                ScrollViewer::new().grid_row(1).content(page),
+                footer,
+            ));
         c.window_frame(
             "CursorLite",
             Grid::new()

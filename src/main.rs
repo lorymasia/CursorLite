@@ -100,7 +100,7 @@ impl App {
             if GetClipCursor(&mut r) == 0 || arr(r) == last {
                 ClipCursor(null());
             }
-            self.log(2, "Rilascio");
+            self.log(2, self.cfg.language.text("Rilascio", "Released"));
         }
     }
     unsafe fn sync(&mut self, h: HWND) {
@@ -129,7 +129,12 @@ impl App {
             bounds(fg, profile.monitor).and_then(|rect| profile.bounds(&path, self.paused, rect))
         else {
             self.release(h);
-            self.log(1, "Margini non validi");
+            self.log(
+                1,
+                self.cfg
+                    .language
+                    .text("Margini non validi", "Invalid margins"),
+            );
             return;
         };
         let clip = RECT {
@@ -144,8 +149,18 @@ impl App {
         }
         if ClipCursor(&clip) == 0 {
             self.release(h);
-            self.log(1, "Errore ClipCursor");
-            self.log(1, "Blocco non riuscito");
+            self.log(
+                1,
+                self.cfg
+                    .language
+                    .text("Errore ClipCursor", "ClipCursor error"),
+            );
+            self.log(
+                1,
+                self.cfg
+                    .language
+                    .text("Blocco non riuscito", "Could not lock cursor"),
+            );
             return;
         }
         let mut applied = clip;
@@ -158,11 +173,16 @@ impl App {
 
         if profile.interval > 0 && SetTimer(h, 1, profile.interval, None) == 0 {
             self.release(h);
-            self.log(1, "Errore timer");
-            self.log(1, "Timer non disponibile");
+            self.log(1, self.cfg.language.text("Errore timer", "Timer error"));
+            self.log(
+                1,
+                self.cfg
+                    .language
+                    .text("Timer non disponibile", "Timer unavailable"),
+            );
             return;
         }
-        self.log(2, "Blocco");
+        self.log(2, self.cfg.language.text("Blocco", "Locked"));
     }
     unsafe fn icon(&mut self, h: HWND, op: u32) {
         let mut n = NOTIFYICONDATAW {
@@ -203,13 +223,24 @@ unsafe fn show(h: HWND) {
         .and_then(|exe| std::process::Command::new(exe).arg("--settings").spawn())
         .is_err()
     {
-        message(h, "Impossibile aprire le impostazioni.");
+        message(
+            h,
+            load().unwrap_or_default().language.text(
+                "Impossibile aprire le impostazioni.",
+                "Could not open settings.",
+            ),
+        );
     }
 }
 impl App {
     unsafe fn reload(&mut self, h: HWND) -> bool {
         let Ok(next) = load() else {
-            message(h, "Impostazioni non leggibili.");
+            message(
+                h,
+                self.cfg
+                    .language
+                    .text("Impostazioni non leggibili.", "Could not read settings."),
+            );
             return false;
         };
         if self.cfg.key != next.key || !self.registered {
@@ -232,7 +263,13 @@ impl App {
                 self.icon(h, NIM_ADD);
                 if !self.reload(h) {
                     self.cfg = load().unwrap_or_default();
-                    message(h, "Controlla il profilo o la scorciatoia globale.");
+                    message(
+                        h,
+                        self.cfg.language.text(
+                            "Controlla il profilo o la scorciatoia globale.",
+                            "Check the profile or global shortcut.",
+                        ),
+                    );
                 }
             }
             OPEN => show(h),
@@ -304,18 +341,45 @@ unsafe extern "system" fn dialog(h: HWND, msg: u32, a: usize, b: isize) -> isize
     }
     if msg == TRAY && b as u32 == WM_RBUTTONUP {
         let menu = CreatePopupMenu();
-        AppendMenuW(menu, 0, 1, w!("Apri CursorLite"));
+        let lang = STATE.with(|s| s.borrow().cfg.language);
+        AppendMenuW(
+            menu,
+            0,
+            1,
+            if lang == Language::En {
+                w!("Open CursorLite")
+            } else {
+                w!("Apri CursorLite")
+            },
+        );
         AppendMenuW(
             menu,
             0,
             31,
             if STATE.with(|s| s.borrow().paused) {
-                w!("Riprendi")
+                if lang == Language::En {
+                    w!("Resume")
+                } else {
+                    w!("Riprendi")
+                }
             } else {
-                w!("Pausa")
+                if lang == Language::En {
+                    w!("Pause")
+                } else {
+                    w!("Pausa")
+                }
             },
         );
-        AppendMenuW(menu, 0, 34, w!("Esci"));
+        AppendMenuW(
+            menu,
+            0,
+            34,
+            if lang == Language::En {
+                w!("Exit")
+            } else {
+                w!("Esci")
+            },
+        );
         let mut p = POINT::default();
         GetCursorPos(&mut p);
         SetForegroundWindow(h);
@@ -390,7 +454,14 @@ fn main() {
         if h.is_null() {
             message(
                 null_mut(),
-                &format!("Avvio non riuscito ({})", GetLastError()),
+                &format!(
+                    "{} ({})",
+                    load()
+                        .unwrap_or_default()
+                        .language
+                        .text("Avvio non riuscito", "Startup failed"),
+                    GetLastError()
+                ),
             );
             return;
         }
@@ -405,7 +476,13 @@ fn main() {
             WINEVENT_OUTOFCONTEXT,
         );
         if SetTimer(h, 2, 200, None) == 0 {
-            message(h, "Monitoraggio della finestra non disponibile.");
+            message(
+                h,
+                load().unwrap_or_default().language.text(
+                    "Monitoraggio della finestra non disponibile.",
+                    "Window monitoring unavailable.",
+                ),
+            );
             PostMessageW(h, WM_CLOSE, 0, 0);
         }
         if !tray || !STATE.with(|s| s.borrow().tray) {
