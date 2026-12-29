@@ -1,4 +1,7 @@
-# <img src="assets/mark.png" width="36" alt=""> CursorLite
+<p align="center">
+  <img src="assets/mark.png" width="96" height="96" alt="">
+</p>
+<h1 align="center">CursorLite</h1>
 
 CursorLite keeps the mouse pointer inside a game window or on the monitor where the game is running. It applies the limit when the game gains focus and releases the pointer when you switch to an app without a profile.
 
