@@ -42,13 +42,15 @@ CursorLite uses Rust, Win32, and WinUI 3. To build and run it on 64-bit Windows,
 - Windows SDK with `rc.exe`
 - Windows App Runtime 2 (x64) compatible with [windows-reactor 0.101.0](https://docs.rs/crate/windows-reactor/0.101.0)
 
-Run these commands in PowerShell from the repository root.
+From the repository root, run the release script in PowerShell.
 
 ```powershell
-cargo test --release --locked
-cargo build --release --locked
-.\target\release\cursorlite.exe
+.\scripts\build-release.ps1
 ```
+
+The script runs the tests, remaps local paths during compilation, and scans the executable for local paths and account or computer names. On success it writes `dist\CursorLite.exe` and prints its SHA-256 hash. Use this file for distribution. A plain `cargo build` skips these release checks.
+
+The [Build CursorLite workflow](.github/workflows/build-release.yml) runs the same script when you push a `v*` tag or start it manually. Download the verified executable from the **CursorLite-windows-x64** artifact. Publishing a GitHub release is a separate step.
 
 CursorLite ships as a single executable. The target PC needs the Windows App Runtime listed above.
 
