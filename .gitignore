@@ -1,0 +1,16 @@
+/target/
+/dist/
+*.exe
+*.dll
+*.pdb
+*.log
+/settings.json
+/settings.tmp
+.env
+.env.*
+.vs/
+.idea/
+.vscode/
+[Dd]esktop.ini
+Thumbs.db
+.DS_Store

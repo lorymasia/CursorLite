@@ -1,0 +1,54 @@
+# <img src="assets/mark.png" width="36" alt=""> CursorLite
+
+CursorLite keeps the mouse pointer inside a game window or on the monitor where the game is running. It applies the limit when the game gains focus and releases the pointer when you switch to an app without a profile.
+
+![CursorLite's Profiles screen showing the cursor area, margins, and reapply interval](docs/profiles.png)
+
+## Getting started
+
+The interface is in Italian. The steps below include the labels you'll see in the app.
+
+1. Run `CursorLite.exe` and open **Aggiungi gioco** (Add game).
+2. Select an open game window or click **Scegli .exe** (Choose .exe) to browse for the game's executable. You can do this even when the game is closed.
+3. Open **Profili** (Profiles), choose the game window or the entire monitor, and set the margins in pixels. Each margin moves the corresponding boundary inward.
+
+Changes are saved automatically. For numeric fields, press Enter or move to the next field to confirm the value.
+
+Set **Riapplica ogni** (Reapply every) to `0` to apply the limit only when the game gains focus. If the game releases the pointer during play, try `500` ms.
+
+### Importing profiles from a backup
+
+If you have a backup of `settings.json`, go to **Aggiungi gioco → Importa profili** (Add game → Import profiles) and select the file. CursorLite adds missing games with their saved cursor area, margins, and reapply interval. Existing profiles and general settings stay unchanged.
+
+You don't need a JSON file to add a game manually.
+
+## Settings
+
+- **Mantieni attivo alla chiusura** (Keep running on close) keeps CursorLite in the system tray when you click **X**. Turn it off to exit the app when you close the window.
+- **Avvia con Windows** (Start with Windows) starts the engine in the background when you sign in. Use the shortcut or the system tray icon to reopen the settings window.
+- **Scorciatoia per la pausa** (Pause shortcut) lets you pause and resume cursor locking with a key combination such as `Ctrl+Alt+F9`. Leave the field blank to disable the shortcut.
+
+CursorLite stores profiles and settings in `%APPDATA%\CursorLite-WinUI\settings.json`.
+
+## Building from source
+
+CursorLite uses Rust, Win32, and WinUI 3. To build and run it on 64-bit Windows, install the following prerequisites.
+
+- Stable Rust with the MSVC toolchain
+- Visual Studio C++ Build Tools
+- Windows SDK with `rc.exe`
+- Windows App Runtime 2 (x64) compatible with [windows-reactor 0.101.0](https://docs.rs/crate/windows-reactor/0.101.0)
+
+Run these commands in PowerShell from the repository root.
+
+```powershell
+cargo test --release --locked
+cargo build --release --locked
+.\target\release\cursorlite.exe
+```
+
+CursorLite ships as a single executable. The target PC needs the Windows App Runtime listed above.
+
+Run `CursorLite.exe --tray` to start the background engine or `CursorLite.exe --settings` to open the settings window. The window runs in a separate process that exits when you close it.
+
+[MIT license](LICENSE)

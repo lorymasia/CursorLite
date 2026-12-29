@@ -1,0 +1,39 @@
+#include "cursorlite_version.h"
+
+1 24 "resources/app.manifest"
+1 ICON "assets/cursor.ico"
+100 DIALOGEX 0,0,1,1
+STYLE 0x80000000
+CAPTION "CursorLite Engine"
+BEGIN
+END
+
+LANGUAGE 0x10, 0x01
+1 VERSIONINFO
+FILEVERSION VERSION_NUM
+PRODUCTVERSION VERSION_NUM
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0
+FILEOS 0x40004L
+FILETYPE 0x1L
+FILESUBTYPE 0
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "041004B0"
+        BEGIN
+            VALUE "CompanyName", "CursorLite contributors"
+            VALUE "FileDescription", "CursorLite"
+            VALUE "FileVersion", VERSION_TEXT
+            VALUE "InternalName", "CursorLite"
+            VALUE "LegalCopyright", "Copyright (c) 2026 CursorLite contributors"
+            VALUE "OriginalFilename", "CursorLite.exe"
+            VALUE "ProductName", "CursorLite"
+            VALUE "ProductVersion", VERSION_TEXT
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0410, 1200
+    END
+END
