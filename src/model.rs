@@ -41,8 +41,14 @@ impl Profile {
             && (self.path.eq_ignore_ascii_case(path)
                 || self.path.to_lowercase() == path.to_lowercase())
     }
-    pub fn bounds(&self, path: &str, paused: bool, [l, t, r, b]: [i32; 4]) -> Option<[i32; 4]> {
-        if paused || !self.matches(path) || self.margin.iter().any(|v| !(0..=32767).contains(v)) {
+    pub fn bounds(&self, path: &str, paused: bool, rect: [i32; 4]) -> Option<[i32; 4]> {
+        if paused || !self.matches(path) {
+            return None;
+        }
+        self.inset(rect)
+    }
+    pub fn inset(&self, [l, t, r, b]: [i32; 4]) -> Option<[i32; 4]> {
+        if self.margin.iter().any(|v| !(0..=32767).contains(v)) {
             return None;
         }
         let [a, c, d, e] = self.margin;

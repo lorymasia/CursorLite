@@ -5,7 +5,7 @@
 
 CursorLite keeps the mouse pointer inside a game window or on the monitor where the game is running. It applies the limit when the game gains focus and releases the pointer when you switch to an app without a profile.
 
-![CursorLite's Profiles screen showing the cursor area, margins, and reapply interval](docs/profiles.png)
+![CursorLite's Profiles screen showing the cursor area, margins, and check interval](docs/profiles.png)
 
 ## Getting started
 
@@ -19,11 +19,11 @@ CursorLite starts in English by default. Select **EN** or **IT** in the upper-ri
 
 Changes are saved automatically. For numeric fields, press Enter or move to the next field to confirm the value.
 
-Set **Reapply every** to `0` to apply the limit only when the game gains focus. If the game releases the pointer during play, try `500` ms.
+**Check every (ms)** controls how often CursorLite checks the limit while a game profile is active. `0` selects an automatic 16 ms interval. If the game releases the pointer or lets it move outside the selected area, CursorLite restores the limit on the next check. A tighter limit set by the game stays in place. Windows timer scheduling can delay a check.
 
 ### Importing profiles from a backup
 
-If you have a backup of `settings.json`, go to **Add game → Import profiles** and select the file. CursorLite adds missing games with their saved cursor area, margins, and reapply interval. Existing profiles and general settings stay unchanged.
+If you have a backup of `settings.json`, go to **Add game → Import profiles** and select the file. CursorLite adds missing games with their saved cursor area, margins, and check interval. Existing profiles and general settings stay unchanged.
 
 You don't need a JSON file to add a game manually.
 

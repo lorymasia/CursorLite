@@ -67,13 +67,35 @@ unsafe fn bounds(h: HWND, monitor: bool) -> Option<[i32; 4]> {
 fn arr(r: RECT) -> [i32; 4] {
     [r.left, r.top, r.right, r.bottom]
 }
+struct Guard {
+    window: HWND,
+    pid: u32,
+    profile: usize,
+    owned: Option<[i32; 4]>,
+}
+
+fn needs_clip(current: [i32; 4], target: [i32; 4], owned: Option<[i32; 4]>) -> bool {
+    // Follow a moved window even when our previous clip fits inside it.
+    if owned == Some(current) {
+        return current != target;
+    }
+    current[0] < target[0]
+        || current[1] < target[1]
+        || current[2] > target[2]
+        || current[3] > target[3]
+}
+
+fn check_ms(interval: u32) -> u32 {
+    if interval == 0 { 16 } else { interval }
+}
+
 #[derive(Default)]
 struct App {
     cfg: Config,
 
     paused: bool,
     observed: HWND,
-    locked: Option<(HWND, [i32; 4])>,
+    locked: Option<Guard>,
     tray: bool,
     restart: u32,
     registered: bool,
@@ -95,9 +117,9 @@ impl App {
     unsafe fn release(&mut self, h: HWND) {
         KillTimer(h, 1);
 
-        if let Some((_, last)) = self.locked.take() {
+        if let Some(last) = self.locked.take().and_then(|guard| guard.owned) {
             let mut r = RECT::default();
-            if GetClipCursor(&mut r) == 0 || arr(r) == last {
+            if GetClipCursor(&mut r) != 0 && arr(r) == last {
                 ClipCursor(null());
             }
             self.log(2, self.cfg.language.text("Rilascio", "Released"));
@@ -110,23 +132,45 @@ impl App {
         }
         let fg = GetForegroundWindow();
         self.observed = fg;
-        if self.locked.is_some_and(|(old, _)| old != fg) {
-            self.release(h);
-        }
         if fg.is_null() || IsIconic(fg) != 0 {
             self.release(h);
             return;
         }
-        let Some(path) = image(fg) else {
+        let mut pid = 0;
+        GetWindowThreadProcessId(fg, &mut pid);
+        if self
+            .locked
+            .as_ref()
+            .is_some_and(|g| g.window != fg || g.pid != pid)
+        {
             self.release(h);
+        }
+        if pid == 0 {
             return;
-        };
-        let Some(profile) = self.cfg.profiles.iter().find(|p| p.matches(&path)) else {
-            self.release(h);
-            return;
-        };
-        let Some([l, t, r, b]) =
-            bounds(fg, profile.monitor).and_then(|rect| profile.bounds(&path, self.paused, rect))
+        }
+        // Reload drops the guard before replacing the profile list.
+        if self.locked.is_none() {
+            let Some(path) = image(fg) else {
+                return;
+            };
+            let Some(index) = self.cfg.profiles.iter().position(|p| p.matches(&path)) else {
+                return;
+            };
+            let interval = check_ms(self.cfg.profiles[index].interval);
+            if SetTimer(h, 1, interval, None) == 0 {
+                self.log(1, self.cfg.language.text("Errore timer", "Timer error"));
+                return;
+            }
+            self.locked = Some(Guard {
+                window: fg,
+                pid,
+                profile: index,
+                owned: None,
+            });
+        }
+        let guard = self.locked.as_mut().unwrap();
+        let profile = &self.cfg.profiles[guard.profile];
+        let Some([l, t, r, b]) = bounds(fg, profile.monitor).and_then(|rect| profile.inset(rect))
         else {
             self.release(h);
             self.log(
@@ -137,6 +181,17 @@ impl App {
             );
             return;
         };
+        let mut actual = RECT::default();
+        if GetClipCursor(&mut actual) == 0 {
+            return;
+        }
+        let current = arr(actual);
+        if guard.owned != Some(current) {
+            guard.owned = None;
+        }
+        if !needs_clip(current, [l, t, r, b], guard.owned) {
+            return;
+        }
         let clip = RECT {
             left: l,
             top: t,
@@ -163,25 +218,7 @@ impl App {
             );
             return;
         }
-        let mut applied = clip;
-        GetClipCursor(&mut applied);
-        let first = self.locked.is_none();
-        self.locked = Some((fg, arr(applied)));
-        if !first {
-            return;
-        }
-
-        if profile.interval > 0 && SetTimer(h, 1, profile.interval, None) == 0 {
-            self.release(h);
-            self.log(1, self.cfg.language.text("Errore timer", "Timer error"));
-            self.log(
-                1,
-                self.cfg
-                    .language
-                    .text("Timer non disponibile", "Timer unavailable"),
-            );
-            return;
-        }
+        guard.owned = Some(arr(clip));
         self.log(2, self.cfg.language.text("Blocco", "Locked"));
     }
     unsafe fn icon(&mut self, h: HWND, op: u32) {
@@ -297,7 +334,7 @@ impl App {
             }
 
             REFRESH => self.sync(h),
-            WM_TIMER if a == 1 => self.sync(h),
+            WM_TIMER if a == 1 && self.locked.is_some() => self.sync(h),
             WM_TIMER if a == 2 => {
                 let fg = GetForegroundWindow();
                 if !self.paused
@@ -502,5 +539,39 @@ fn main() {
         STATE.with(|s| s.borrow_mut().release(h));
         DestroyWindow(h);
         CloseHandle(mutex);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const TARGET: [i32; 4] = [-1920, 0, 0, 1080];
+
+    #[test]
+    fn only_repair_lost_limits() {
+        assert!(!needs_clip(TARGET, TARGET, None));
+        assert!(!needs_clip(TARGET, TARGET, Some(TARGET)));
+        assert!(!needs_clip([-961, 540, -960, 541], TARGET, Some(TARGET)));
+        for expanded in [
+            [-1920, 0, 1920, 1080],
+            [-1921, 0, 0, 1080],
+            [-1920, -1, 0, 1080],
+            [-1920, 0, 0, 1081],
+        ] {
+            assert!(needs_clip(expanded, TARGET, Some(TARGET)));
+        }
+    }
+
+    #[test]
+    fn follow_resize_only_for_our_own_clip() {
+        let smaller = [-1500, 0, 0, 900];
+        assert!(needs_clip(smaller, TARGET, Some(smaller)));
+        assert!(!needs_clip(smaller, TARGET, None));
+    }
+
+    #[test]
+    fn automatic_and_custom_intervals() {
+        assert_eq!(check_ms(0), 16);
+        assert_eq!(check_ms(500), 500);
     }
 }
