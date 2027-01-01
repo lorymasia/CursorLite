@@ -35,6 +35,14 @@ You don't need a JSON file to add a game manually.
 
 CursorLite stores profiles and settings in `%APPDATA%\CursorLite-WinUI\settings.json`.
 
+## Updates
+
+Open **Settings → Check for updates** to check the latest stable GitHub release. **Automatic checks** is off by default. When enabled, opening Settings triggers a check at most once every 24 hours. The tray engine never checks for updates.
+
+Select **What's new** to read the release notes or **Download and install** to update. Keep CursorLite in the foreground until it restarts in the system tray. Profiles, language and shortcuts are kept. The app needs write access to its folder.
+
+CursorLite checks the Windows x64 executable against the size and SHA-256 digest reported by GitHub over HTTPS. This trusts the GitHub repository and is not an independent publisher signature. The old executable stays beside the new one as `CursorLite.exe.<version>.bak`. If the new engine fails to start, CursorLite attempts to restore the previous version. To restore manually, exit CursorLite, move the current executable aside and rename the backup to `CursorLite.exe`.
+
 ## Building from source
 
 CursorLite uses Rust, Win32, and WinUI 3. To build and run it on 64-bit Windows, install the following prerequisites.

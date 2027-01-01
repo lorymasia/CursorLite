@@ -1,3 +1,9 @@
+use crate::updates::{self, Download, Update};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+static RESTARTED: AtomicBool = AtomicBool::new(false);
 use crate::game_icon;
 use cursorlite::*;
 use std::{
@@ -9,7 +15,7 @@ use windows_sys::{
     Win32::{Foundation::*, System::Threading::CreateMutexW, UI::WindowsAndMessaging::*},
     core::w,
 };
-fn call(msg: u32) -> usize {
+pub(super) fn call(msg: u32) -> usize {
     unsafe {
         let h = engine();
         if h.is_null() {
@@ -42,8 +48,18 @@ enum Msg {
     CommitKey,
     Quit,
     Poll,
+    Auto(bool),
+    Check,
+    Notes,
+    Install,
+    Checked(Result<Option<Update>, updates::Error>),
+    Downloaded(Result<Arc<Download>, updates::Error>),
 }
 struct Panel {
+    task: Option<ComponentTask>,
+    available: Option<Update>,
+    checked: bool,
+    problem: Option<updates::Error>,
     game_icon: Option<EncodedImage>,
     cfg: Config,
     selected: usize,
@@ -125,6 +141,87 @@ impl Drop for Panel {
     }
 }
 impl Panel {
+    fn in_foreground(&self) -> bool {
+        let mut pid = 0;
+        unsafe {
+            GetWindowThreadProcessId(GetForegroundWindow(), &mut pid);
+        }
+        pid == std::process::id()
+    }
+    fn check(&mut self, c: &ComponentContext<Self>) {
+        if self.task.is_none() {
+            self.available = None;
+            self.problem = None;
+            self.task = Some(c.spawn_background(|_| Msg::Checked(updates::check())));
+        }
+    }
+    fn update_card(&self, c: &ViewContext<Self>) -> Border {
+        let tr = |it, en| self.cfg.language.text(it, en);
+        let busy = self.task.is_some();
+        let status = if let Some(e) = self.problem {
+            e.message(self.cfg.language).to_string()
+        } else if busy {
+            if self.available.is_some() {
+                tr("Download e verifica…", "Downloading and verifying…")
+            } else {
+                tr("Controllo in corso…", "Checking for updates…")
+            }
+            .into()
+        } else if let Some(u) = &self.available {
+            format!("{} {}", tr("Disponibile", "Available"), u.version)
+        } else if self.checked {
+            tr("CursorLite è aggiornato.", "CursorLite is up to date.").into()
+        } else {
+            tr(
+                "Cerca nuove versioni su GitHub.",
+                "Check GitHub for new releases.",
+            )
+            .into()
+        };
+        let action: View = if self.available.is_some() {
+            row()
+                .spacing(8.)
+                .children((
+                    btn(c, Symbol::Document, tr("Novità", "What's new"), Msg::Notes),
+                    btn(
+                        c,
+                        Symbol::Import,
+                        tr("Scarica e installa", "Download and install"),
+                        Msg::Install,
+                    )
+                    .is_enabled(!busy),
+                ))
+                .into()
+        } else {
+            btn(
+                c,
+                Symbol::Refresh,
+                tr("Controlla aggiornamenti", "Check for updates"),
+                Msg::Check,
+            )
+            .is_enabled(!busy)
+            .into()
+        };
+        let auto = tr("Controllo automatico", "Automatic checks");
+        card(
+            StackPanel::new().spacing(14.).children((
+                option(&format!("CursorLite {}", updates::VERSION), &status, action),
+                option(
+                    auto,
+                    tr(
+                        "Una volta al giorno quando apri le impostazioni.",
+                        "Once a day when you open Settings.",
+                    ),
+                    ToggleSwitch::new()
+                        .automation_name(auto)
+                        .on_content(tr("Attivato", "On"))
+                        .off_content(tr("Disattivato", "Off"))
+                        .is_on(self.cfg.auto_updates)
+                        .on_toggled(c.callback(Msg::Auto)),
+                ),
+            )),
+        )
+    }
     fn profile_icon(&self) -> Border {
         let visual: View = match &self.game_icon {
             Some(data) => Image::new()
@@ -252,6 +349,10 @@ impl Component for Panel {
         let cfg = load().unwrap_or_default();
         let key = hotkey(cfg.key);
         Self {
+            task: None,
+            available: None,
+            checked: false,
+            problem: None,
             game_icon: cfg.profiles.first().and_then(|p| game_icon::load(&p.path)),
             cfg,
             selected: 0,
@@ -287,6 +388,48 @@ impl Component for Panel {
             Some(self.cfg.clone())
         };
         match msg {
+            Msg::Auto(value) => self.cfg.auto_updates = value,
+            Msg::Check => self.check(c),
+            Msg::Checked(result) => {
+                self.task = None;
+                self.checked = result.is_ok();
+                match result {
+                    Ok(u) => self.available = u,
+                    Err(e) => self.problem = Some(e),
+                }
+            }
+            Msg::Notes => {
+                if let Some(u) = &self.available {
+                    u.notes()
+                }
+            }
+            Msg::Install => {
+                if self.task.is_none()
+                    && let Some(u) = self.available.clone()
+                {
+                    self.problem = None;
+                    self.task = Some(c.spawn_background(move |_| Msg::Downloaded(u.download())));
+                }
+            }
+            Msg::Downloaded(result) => {
+                self.task = None;
+                let result = result.and_then(|data| {
+                    if !self.in_foreground() {
+                        return Err(updates::Error::Busy);
+                    }
+                    updates::install(&data)
+                });
+                match result {
+                    Ok(()) => {
+                        RESTARTED.store(true, Ordering::Relaxed);
+                        let _ = c.close_window();
+                    }
+                    Err(e) => {
+                        self.problem = Some(e);
+                        self.available = None;
+                    }
+                }
+            }
             Msg::Poll => {
                 self.status = call(STATUS);
                 if engine().is_null() {
@@ -300,6 +443,9 @@ impl Component for Panel {
             }
             Msg::Page(i) => {
                 self.page = i;
+                if i == 2 && self.cfg.auto_updates && self.in_foreground() && updates::due() {
+                    self.check(c);
+                }
                 if i == 1 {
                     self.apps = processes();
                     self.pick = None
@@ -623,6 +769,7 @@ impl Component for Panel {
  card(StackPanel::new().spacing(10.).children((label(tr("Importa da un backup", "Import from a backup")),hint(tr("Se hai una copia di settings.json, puoi recuperare i profili dei giochi mancanti. I profili già presenti restano invariati.", "Select a backup of settings.json to restore missing game profiles. Existing profiles stay unchanged.")),btn(c,Symbol::Import,tr("Importa profili", "Import profiles"),Msg::Import))))
  )).into(),
  2=>StackPanel::new().spacing(14.).children((
+ self.update_card(c),
  card(StackPanel::new().spacing(12.).children((label(tr("Scorciatoia per la pausa", "Pause shortcut")),TextBox::new().text(&self.key).placeholder_text("Ctrl+Alt+F9").on_text_changed(c.callback(|v:std::rc::Rc<str>|Msg::Key(v.to_string()))),hint(tr("Combina Ctrl, Alt, Shift o Win con una lettera, un numero o F1–F24. Lascia vuoto per disattivare.", "Combine Ctrl, Alt, Shift or Win with a letter, a number or F1–F24. Leave blank to disable."))))),
  card(StackPanel::new().spacing(12.).children((option(tr("Tema", "Theme"),tr("Aspetto del pannello", "Window appearance"),ComboBox::new().automation_name(tr("Tema", "Theme")).width(165.).items_source([tr("Sistema", "System"),tr("Chiaro", "Light"),tr("Scuro", "Dark")]).selected_index(self.cfg.theme).on_selection_changed(c.callback(Msg::Theme))),option(tr("Avvia con Windows", "Start with Windows"),tr("Avvia solo il motore in background", "Start the engine in the background"),ToggleSwitch::new().on_content(tr("Attivato","On")).off_content(tr("Disattivato","Off")).automation_name(tr("Avvia con Windows", "Start with Windows")).is_on(self.boot).on_toggled(c.callback(Msg::Start))),option(tr("Registro attività", "Activity log"),tr("Eventi da conservare sul PC", "Events saved on this PC"),ComboBox::new().automation_name(tr("Registro attività", "Activity log")).width(165.).items_source([tr("Disattivato", "Off"),tr("Solo errori", "Errors only"),tr("Attività", "Activity")]).selected_index(self.cfg.log).on_selection_changed(c.callback(Msg::Log)))))),
  card(option(tr("Mantieni attivo alla chiusura", "Keep running on close"),if self.cfg.exit_on_close{tr("La X chiude CursorLite.", "Clicking X exits CursorLite.")}else{tr("CursorLite resta nell’area di notifica.", "CursorLite stays in the system tray.")},ToggleSwitch::new().on_content(tr("Attivato","On")).off_content(tr("Disattivato","Off")).automation_name(tr("Mantieni attivo alla chiusura", "Keep running on close")).is_on(!self.cfg.exit_on_close).on_toggled(c.callback(Msg::Background))))
@@ -717,7 +864,10 @@ pub(super) fn run() {
                 w!("CursorLite"),
                 MB_ICONERROR,
             );
-        } else if load().is_ok_and(|cfg| cfg.exit_on_close) && !engine().is_null() {
+        } else if !RESTARTED.load(Ordering::Relaxed)
+            && load().is_ok_and(|cfg| cfg.exit_on_close)
+            && !engine().is_null()
+        {
             PostMessageW(engine(), WM_CLOSE, 0, 0);
         }
     }

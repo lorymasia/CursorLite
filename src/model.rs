@@ -34,6 +34,8 @@ pub struct Config {
     pub theme: usize,
     #[serde(default)]
     pub exit_on_close: bool,
+    #[serde(default)]
+    pub auto_updates: bool,
 }
 impl Profile {
     pub fn matches(&self, path: &str) -> bool {

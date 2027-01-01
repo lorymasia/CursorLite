@@ -461,6 +461,7 @@ unsafe extern "system" fn foreground(
 }
 mod game_icon;
 mod settings;
+mod updates;
 fn main() {
     let mode = std::env::args_os().nth(1);
     if mode.as_deref() == Some(std::ffi::OsStr::new("--settings")) {
